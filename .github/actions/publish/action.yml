@@ -4,6 +4,9 @@ inputs:
   dry_run:
     description: 'Is this a dry run. If so no package will be published.'
     required: true
+  nuget_user:
+    description: 'nuget.org username used for the trusted-publishing OIDC login.'
+    required: true
 runs:
   using: composite
   steps:
@@ -18,13 +21,24 @@ runs:
         dotnet restore ./src/LaunchDarkly.EventSource/LaunchDarkly.EventSource.csproj
         dotnet pack --no-build --output nupkgs --configuration Release ./src/LaunchDarkly.EventSource/LaunchDarkly.EventSource.csproj
 
+    - name: NuGet login via trusted publishing (OIDC)
+      id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+      with:
+        user: ${{ inputs.nuget_user }}
+
     - name: Publish Package
       if: ${{ inputs.dry_run == 'false' }}
       shell: bash
       run: |
-        for pkg in $(find ./nupkgs -name '*.nupkg' -o -name '*.snupkg'); do
+        for pkg in $(find ./nupkgs -name '*.nupkg'); do
           echo "publishing ${pkg}"
-          dotnet nuget push "${pkg}" --api-key ${{ env.NUGET_API_KEY }} --source https://www.nuget.org
+          dotnet nuget push "${pkg}" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+          echo "published ${pkg}"
+        done
+        for pkg in $(find ./nupkgs -name '*.snupkg'); do
+          echo "publishing ${pkg}"
+          dotnet nuget push "${pkg}" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
           echo "published ${pkg}"
         done
 
