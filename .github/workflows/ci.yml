@@ -72,7 +72,6 @@ jobs:
             -skip "basic parsing/ID field is ignored if it contains a null"
             -skip "linefeeds/CR separator"
             -skip "linefeeds/CRLF where CR is end of 1 chunk"
-            -skip "reconnection/discards partial messages on retry"
 
       - name: Upload test service logs
         if: failure()

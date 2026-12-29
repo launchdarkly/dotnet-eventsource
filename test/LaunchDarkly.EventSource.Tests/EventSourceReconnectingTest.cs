@@ -75,6 +75,57 @@ namespace LaunchDarkly.EventSource.Tests
             });
         }
 
+        [Theory]
+        [InlineData("id: 2\n")]
+        [InlineData("id: 2\ndata: incomplete\n")]
+        [InlineData("event: put\nid: 2\ndata: incompl")]
+        [InlineData("event: put\ndata: incomplete\nid: 2\n")]
+        public void IncompleteEventIsDiscardedOnReconnect(string incompleteEvent)
+        {
+            var handler = Handlers.Sequential(
+                StartStream().Then(WriteEvent("id: 1\ndata: first")).Then(Handlers.WriteChunkString(incompleteEvent)),
+                StartStream().Then(WriteEvent("data: second")).Then(LeaveStreamOpen())
+                );
+
+            WithServerAndEventSource(handler, c => c.InitialRetryDelay(TimeSpan.FromMilliseconds(20)), (server, es) =>
+            {
+                var eventSink = new EventSink(es, _testLogging);
+                _ = Task.Run(es.StartAsync);
+
+                server.Recorder.RequireRequest();
+                var req2 = server.Recorder.RequireRequest();
+                Assert.Equal("1", req2.Headers["Last-Event-Id"]);
+
+                // The second event has no name or ID of its own, so it must not inherit them from the incomplete event.
+                eventSink.ExpectActions(
+                    a => a.Kind == "Error",
+                    EventSink.OpenedAction(),
+                    EventSink.MessageReceivedAction(new MessageEvent("message", "first", "1", _uri)),
+                    EventSink.ClosedAction(),
+                    EventSink.OpenedAction(),
+                    EventSink.MessageReceivedAction(new MessageEvent("message", "second", "1", _uri))
+                    );
+            });
+        }
+
+        [Fact]
+        public void EventIdWithoutDataIsSentOnReconnect()
+        {
+            var handler = Handlers.Sequential(
+                StartStream().Then(WriteEvent("id: 1\ndata: first")).Then(WriteEvent("id: 2")),
+                StartStream().Then(LeaveStreamOpen())
+                );
+
+            WithServerAndEventSource(handler, c => c.InitialRetryDelay(TimeSpan.FromMilliseconds(20)), (server, es) =>
+            {
+                _ = Task.Run(es.StartAsync);
+
+                server.Recorder.RequireRequest();
+                var req2 = server.Recorder.RequireRequest();
+                Assert.Equal("2", req2.Headers["Last-Event-Id"]);
+            });
+        }
+
         [Fact]
         public void RetryDelayDurationsShouldIncrease()
         {
