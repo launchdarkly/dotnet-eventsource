@@ -15,8 +15,7 @@ run-contract-tests:
       | VERSION=v2 PARAMS="-url http://localhost:8000 -stop-service-at-end \
           -skip 'basic parsing/ID field is ignored if it contains a null' \
           -skip 'linefeeds/CR separator' \
-          -skip 'linefeeds/CRLF where CR is end of 1 chunk' \
-          -skip 'reconnection/discards partial messages on retry'" sh
+          -skip 'linefeeds/CRLF where CR is end of 1 chunk'" sh
 
 contract-tests: build-contract-tests start-contract-test-service-bg run-contract-tests
 

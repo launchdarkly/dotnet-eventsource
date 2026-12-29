@@ -24,6 +24,7 @@ namespace LaunchDarkly.EventSource
         private List<string> _eventDataStringBuffer;
         private MemoryStream _eventDataUtf8ByteBuffer;
         private string _eventName;
+        private string _eventIdBuffer;
         private string _lastEventId;
         private readonly ExponentialBackoffWithDecorrelation _backOff;
         private readonly TimeSpan _configuredInitialRetryDelay;
@@ -336,8 +337,12 @@ namespace LaunchDarkly.EventSource
 
         private async Task ConnectToEventSourceAsync(CancellationToken cancellationToken)
         {
+            // If the previous connection was dropped partway through an event, discard everything we had
+            // read of that event, so that none of it carries over into this connection.
             _eventDataStringBuffer = null;
             _eventDataUtf8ByteBuffer = null;
+            _eventName = null;
+            _eventIdBuffer = null;
 
             var svc = GetEventSourceService(_configuration);
 
@@ -444,7 +449,8 @@ namespace LaunchDarkly.EventSource
             }
             else if (result.IsIdField)
             {
-                _lastEventId = result.GetValueAsString();
+                // This doesn't become the last event ID until the event is complete; see DispatchEvent.
+                _eventIdBuffer = result.GetValueAsString();
             }
             else if (result.IsRetryField)
             {
@@ -462,6 +468,12 @@ namespace LaunchDarkly.EventSource
         {
             var name = _eventName ?? Constants.MessageField;
             _eventName = null;
+            if (_eventIdBuffer != null)
+            {
+                // Per the SSE specification, an ID takes effect even if the event has no data.
+                _lastEventId = _eventIdBuffer;
+                _eventIdBuffer = null;
+            }
             MessageEvent message;
 
             if (_eventDataStringBuffer != null)
